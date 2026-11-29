@@ -293,7 +293,7 @@ static bool src_is_hidden(const char *app_id) {
 
 /* ================================================================ Luna */
 
-typedef enum { RQ_APPS, RQ_PIC, RQ_SND, RQ_SLEEP, RQ_INPUTS,
+typedef enum { RQ_APPS, RQ_APP_EVENTS, RQ_PIC, RQ_SND, RQ_SLEEP, RQ_INPUTS,
                RQ_TIMEFMT, RQ_RUNNING, RQ_UNINSTALL, RQ_ACT, RQ_ICONS, RQ_HOMEHOOK, RQ_KEYS, RQ_N } rq_t;
 
 typedef struct { rq_t kind; bool root; char *json; } reply_t;
@@ -321,16 +321,28 @@ static bool rq_push(rq_t k, bool root, LSMessage *m) {
 #define RQ_CB(k) \
     static bool cb_##k(LSHandle *s, LSMessage *m, void *c) { (void) s; (void) c; return rq_push(k, false, m); } \
     static bool cbr_##k(LSHandle *s, LSMessage *m, void *c) { (void) s; (void) c; return rq_push(k, true, m); }
-RQ_CB(RQ_APPS) RQ_CB(RQ_PIC) RQ_CB(RQ_SND) RQ_CB(RQ_SLEEP)
+RQ_CB(RQ_APPS) RQ_CB(RQ_APP_EVENTS) RQ_CB(RQ_PIC) RQ_CB(RQ_SND) RQ_CB(RQ_SLEEP)
 RQ_CB(RQ_INPUTS) RQ_CB(RQ_TIMEFMT) RQ_CB(RQ_RUNNING) RQ_CB(RQ_UNINSTALL) RQ_CB(RQ_ACT) RQ_CB(RQ_ICONS)
 RQ_CB(RQ_HOMEHOOK) RQ_CB(RQ_KEYS)
 static const LSFilterFunc rq_cbs[RQ_N][2] = {
-    { cb_RQ_APPS, cbr_RQ_APPS }, { cb_RQ_PIC, cbr_RQ_PIC }, { cb_RQ_SND, cbr_RQ_SND },
+    { cb_RQ_APPS, cbr_RQ_APPS }, { cb_RQ_APP_EVENTS, cbr_RQ_APP_EVENTS },
+    { cb_RQ_PIC, cbr_RQ_PIC }, { cb_RQ_SND, cbr_RQ_SND },
     { cb_RQ_SLEEP, cbr_RQ_SLEEP }, { cb_RQ_INPUTS, cbr_RQ_INPUTS }, { cb_RQ_TIMEFMT, cbr_RQ_TIMEFMT },
     { cb_RQ_RUNNING, cbr_RQ_RUNNING }, { cb_RQ_UNINSTALL, cbr_RQ_UNINSTALL }, { cb_RQ_ACT, cbr_RQ_ACT },
     { cb_RQ_ICONS, cbr_RQ_ICONS }, { cb_RQ_HOMEHOOK, cbr_RQ_HOMEHOOK }, { cb_RQ_KEYS, cbr_RQ_KEYS },
 };
 static bool rq_raw[RQ_N];     /* a shell command through the Homebrew exec, not a luna call */
+
+/* Keep the launcher current even when an app is installed while it remains in front. The
+ * subscription reports changed launch points; a one-shot list call below retrieves the full list. */
+static void apps_watch(void) {
+    HContext *c = &rq_ctx[RQ_APP_EVENTS][0];
+    c->callback = cb_RQ_APP_EVENTS;
+    c->multiple = 1;
+    c->pub = 1;
+    if (HLunaServiceCall("luna://com.webos.applicationManager/listLaunchPoints", "{\"subscribe\":true}", c) != 0)
+        LOG("could not subscribe to launch-point changes\n");
+}
 
 /* Root path: luna-send through the Homebrew Channel's exec, as lumen does for the calls a
  * sandboxed app is refused. The reply's stdoutString carries the real response. */
@@ -4128,9 +4140,29 @@ static const char *settings_value(cJSON *j, const char *key) {
     return cJSON_IsString(v) ? v->valuestring : NULL;
 }
 
+static bool apps_match_launch_points(cJSON *lps) {
+    cJSON *lp;
+    int i = 0;
+    cJSON_ArrayForEach(lp, lps) {
+        cJSON *id = cJSON_GetObjectItem(lp, "id"), *title = cJSON_GetObjectItem(lp, "title"),
+              *ic = cJSON_GetObjectItem(lp, "largeIcon");
+        if (!cJSON_IsString(ic) || !ic->valuestring[0]) ic = cJSON_GetObjectItem(lp, "icon");
+        if (!cJSON_IsString(id) || !strcmp(id->valuestring, SELF_ID) || i >= MAX_APPS) continue;
+        const char *name = cJSON_IsString(title) ? title->valuestring : id->valuestring;
+        const char *icon = cJSON_IsString(ic) ? ic->valuestring : NULL;
+        if (i >= napps || strcmp(apps[i].id, id->valuestring) || strcmp(apps[i].title, name) ||
+            (!!apps[i].icon != !!icon) || (icon && strcmp(apps[i].icon, icon))) return false;
+        i++;
+    }
+    return i == napps;
+}
+
 static void apps_loaded(cJSON *j) {
     cJSON *lps = cJSON_GetObjectItem(j, "launchPoints"), *lp;
     if (!cJSON_IsArray(lps)) return;
+    /* listLaunchPoints is checked whenever myTV returns to the foreground. Ignore identical
+     * snapshots so opening another app does not needlessly reload every icon and rebuild Home. */
+    if (apps_match_launch_points(lps)) return;
     for (int i = 0; i < napps; i++) { free(apps[i].id); free(apps[i].title); free(apps[i].icon); }   /* a reload */
     napps = 0;
     cJSON_ArrayForEach(lp, lps) {
@@ -4271,10 +4303,18 @@ static void replies_drain(void) {
         cJSON *j = reply_json(&q[i], &ok);
         if (!ok) {
             LOG("luna %d (%s) failed: %.200s\n", k, q[i].root ? "root" : "direct", q[i].json);
-            if (!q[i].root) rq_send_path(k, true);                  /* retry as root */
+            if (!q[i].root && k != RQ_APP_EVENTS) rq_send_path(k, true); /* retry one-shot calls as root */
             else if (rq_fail[k][0]) show_toast(rq_fail[k], true);
         } else switch (k) {
             case RQ_APPS: apps_loaded(j); break;
+            case RQ_APP_EVENTS: {
+                cJSON *points = cJSON_GetObjectItem(j, "launchPoints");
+                if (cJSON_IsArray(points)) apps_loaded(j);             /* initial subscription snapshot */
+                else if (cJSON_IsObject(cJSON_GetObjectItem(j, "launchPoint")) ||
+                         cJSON_IsString(cJSON_GetObjectItem(j, "change")))
+                    rq_send(RQ_APPS, false, "luna://com.webos.applicationManager/listLaunchPoints", "{}", NULL);
+                break;
+            }
             case RQ_PIC: {
                 const char *v = settings_value(j, "pictureMode"), *bl = settings_value(j, "backlight"), *eye = settings_value(j, "eyeComfortMode");
                 if (v) snprintf(tv.picture, sizeof(tv.picture), "%s", v);
@@ -4843,10 +4883,16 @@ static void cmd_cb(lv_timer_t *t) {
 
 /* myTV is in front again after another app or an input. */
 static void back_in_front(void) {
+    bool was_away = __atomic_load_n(&app_away, __ATOMIC_ACQUIRE);
     ui_rest();     /* lumen: coming back to the launcher = rest state, dock shown */
     last_input = SDL_GetTicks();
     rq_send(RQ_TIMEFMT, false, "luna://com.webos.service.systemservice/getPreferences", "{\"keys\":[\"timeFormat\"]}", NULL);
-    if (app_away && !prefs.wp_plain && prefs.wp_new) wp_switch(wp_next_take());
+    if (was_away) {
+        /* Apps installed while another screen was in front are picked up as soon as myTV is
+         * shown again; there is no need to terminate and relaunch the launcher. */
+        rq_send(RQ_APPS, false, "luna://com.webos.applicationManager/listLaunchPoints", "{}", NULL);
+    }
+    if (was_away && !prefs.wp_plain && prefs.wp_new) wp_switch(wp_next_take());
     __atomic_store_n(&app_away, false, __ATOMIC_RELEASE);
     worker_wake();        /* the pictures wp_px_shed dropped */
     running_poll(NULL);
@@ -4911,6 +4957,7 @@ int main(void) {
     lv_timer_set_repeat_count(rp, 1);
     lv_timer_create(running_poll, 5000, NULL);
     rq_send(RQ_APPS, false, "luna://com.webos.applicationManager/listLaunchPoints", "{}", NULL);
+    apps_watch();
     rq_send(RQ_INPUTS, false, "luna://com.webos.service.eim/getAllInputStatus", "{}", NULL);
     rq_send(RQ_TIMEFMT, false, "luna://com.webos.service.systemservice/getPreferences", "{\"keys\":[\"timeFormat\"]}", NULL);
     homehook_query();    /* the hold-OK menu offers button binding only in hook mode */
