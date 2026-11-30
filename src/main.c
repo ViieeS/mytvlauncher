@@ -4425,11 +4425,21 @@ static void inputs_loaded(cJSON *j) {
     for (int a = 0; a < n; a++)        /* by port, like lumen */
         for (int b = a + 1; b < n; b++)
             if (tmp[b].port < tmp[a].port) { input_t t = tmp[a]; tmp[a] = tmp[b]; tmp[b] = t; }
+    /* the Inputs panel may be up already: its rows index the old list, so rebuild it and keep
+     * the focus on the same input */
+    bool shown = overlay && ui.zone == Z_PANEL;
+    char focused[48] = "";
+    if (shown && panel_n) snprintf(focused, sizeof(focused), "%s", inputs[panel_ref[ui.panel].ref].app_id);
     ninputs = 1;                       /* Live TV first */
     memcpy(&inputs[1], tmp, sizeof(input_t) * n);
     ninputs += n;
     LOG("inputs: %d from eim\n", n);
     panels_prefetch();
+    if (shown) {
+        open_inputs();
+        for (int i = 0; i < panel_n; i++) if (!strcmp(inputs[panel_ref[i].ref].app_id, focused)) ui.panel = i;
+        ui_refresh(false);
+    }
 }
 
 static void keys_loaded(const char *json) {
