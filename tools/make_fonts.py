@@ -22,41 +22,39 @@ EXTRA = ["°", "·", "–", "—", "…"]
 LATIN1 = [chr(c) for c in range(0xC0, 0x100)]   # city names: Zürich, São Paulo
 CAPS = [" "] + [chr(c) for c in range(ord("0"), ord("9") + 1)] + [chr(c) for c in range(ord("A"), ord("Z") + 1)]
 
-# (name, weight, px, tracking in em, charset). Sizes/weights are lumen's CSS values, except that
-# no text is under tvOS's 23 px minimum: lumen's 19-22 px labels are 23 here.
+UI = ASCII + EXTRA + LATIN1
+
+# (name, weight, px, tracking in em, charset).
+# Every UI text uses one of tvOS's built-in text styles (HIG > Typography > tvOS): its size and its
+# weight, Medium (500), or Bold (700) for the emphasized variant. Caption 2 is also tvOS's 23 px minimum.
 FONTS = [
-    ("font_23s", 600, 23, -0.015, ASCII + EXTRA),   # tile__label, cc__name, cc__caption (lumen 19-21)
-    ("font_23m", 500, 23, -0.008, ASCII + EXTRA + LATIN1 + list("◀▶▲▼")),   # pill__label, status__weather, hints (lumen 20-22)
-    ("font_24m", 500, 24, -0.011, ASCII + EXTRA),   # toast
-    ("font_24s", 600, 24, -0.015, ASCII + EXTRA),   # panel tile label
-    ("font_26s", 600, 26, -0.011, ASCII + EXTRA),   # cc__name, cc__slidertext
-    ("font_26m", 500, 26, -0.011, ASCII + EXTRA + LATIN1),   # movehint, option values
-    ("font_28m", 500, 28, -0.011, ASCII + EXTRA),   # menu__row
-    ("font_30m", 500, 30, -0.012, ASCII + EXTRA),   # status date + clock
-    ("font_30s", 600, 30, -0.020, ASCII + EXTRA),   # cc__title, panel__title, tabs
-    ("font_32m", 500, 32, -0.012, ASCII + EXTRA + LATIN1),   # 1.1.4 .slist__row
-    ("font_52s", 600, 52, -0.020, ASCII + EXTRA),   # 1.1.4 .slist__title
-    ("font_44b", 700, 44, -0.020, ASCII + EXTRA),   # 1.1.4 .switcher__title
-    ("font_34m", 500, 34, -0.011, ASCII + EXTRA),   # 1.1.4 .switcher__empty
+    ("font_title1", 500, 76, -0.020, ASCII),
+    ("font_title1_bold", 700, 76, -0.020, ASCII + EXTRA),
+    ("font_title2", 500, 57, -0.020, ASCII + EXTRA),
+    ("font_title3", 500, 48, -0.020, UI),
+    ("font_title3_bold", 700, 48, -0.020, ASCII + EXTRA),
+    ("font_headline", 500, 38, -0.015, UI),
+    ("font_callout", 500, 31, -0.012, UI),
+    ("font_body", 500, 29, -0.011, UI),
+    ("font_body_bold", 700, 29, -0.011, ASCII + EXTRA),
+    ("font_caption1", 500, 25, -0.011, UI),
+    ("font_caption2", 500, 23, -0.010, UI + list("◀▶▲▼")),
+    # Settings > Clock > Weight: the status clock is Callout at the weight the user picked. Light is
+    # the user's choice, not a tvOS weight. Bold is Callout's emphasized weight.
+    ("font_callout_light", 300, 31, -0.012, ASCII + EXTRA),
+    ("font_callout_bold", 700, 31, -0.012, ASCII + EXTRA),
+    # Display faces, outside the text scale: clock numerals and monograms are drawn far above
+    # Title 1 at lumen's sizes, and carry only the glyphs each one shows.
     ("font_96b", 700, 96, 0.0, CAPS),               # 1.1.4 .switcher__art monogram
-    # StandBy / photo saver (lumen 1.1.4 .sb__*, .ambient__*): only the glyphs each one shows
+    ("font_64s", 600, 64, 0.0, CAPS),               # tile__monogram
     ("sb_time", 800, 460, -0.045, list("0123456789:")),          # .sb__time 460/800
     ("sb_time_light", 300, 440, -0.040, list("0123456789:")),    # solar .sb__time--light 440/300
-    ("sb_temp", 700, 420, -0.040, list("0123456789-\u00b0\u2014")),  # .sb__temp 420/700
+    ("sb_temp", 700, 420, -0.040, list("0123456789-°—")),  # .sb__temp 420/700
     ("sb_small", 650, 120, -0.020, list("0123456789: AMP")),    # .sb__time--small, .ambient clock 120/650
     ("sb_period", 500, 80, 0.0, list(" AMP")),                   # .sb__period 80/500
     ("sb_numeral", 500, 80, 0.0, list("0123456789")),            # analog numerals
-    ("sb_cond", 500, 84, -0.005, ASCII),                         # .sb__cond 84/500
-    ("sb_month", 600, 56, 0.02, CAPS),                           # .sb__month 56/600 uppercase
-    ("sb_day", 500, 50, 0.0, list(" 0123456789")),               # .sb__day 50/500
-    ("sb_wd", 600, 42, 0.0, list(" SMTWF")),                     # .sb__wd 42/600
-    ("sb_place", 600, 48, -0.005, ASCII + LATIN1),               # .sb__place 48/600
-    ("sb_sub", 500, 40, -0.005, ASCII + EXTRA + LATIN1),         # .sb__sub 40/500
     ("font_32n", 400, 32, 0.0, list(" AMP")),                   # .ambient clock__period 32/400
-    ("font_64s", 600, 64, 0.0, CAPS),               # tile__monogram
-    # Settings > Clock: weight Light/Bold of the one-row block, the Stacked layout's big time
-    ("font_30l", 300, 30, -0.012, ASCII + EXTRA),   # clockw-light status date + clock
-    ("font_30b", 700, 30, -0.012, ASCII + EXTRA),   # clockw-bold
+    # Settings > Clock > Layout: Stacked, the status clock's big time
     ("clk_104l", 300, 104, -0.010, list("0123456789: ")),        # clock-stacked .clock__time 104
     ("clk_104s", 600, 104, -0.010, list("0123456789: ")),        #   (600 is the stacked default)
     ("clk_104b", 700, 104, -0.010, list("0123456789: ")),
@@ -80,19 +78,11 @@ def pack4(img):
     return out
 
 
-# Stem dilation as macOS applies it to light text (the UI text here is white on dark glass):
-# every outline edge moves out by d device pixels, d = min(px * (0.0058 + 0.01 * luminance), 0.3),
-# sideways on both sides and upward only, so the baseline stays put; advances are unchanged.
-# Without it white text reads thin on the TV. Glyphs are drawn SS times larger with a stroke of
-# d * SS and box-filtered down, which gives exact area coverage instead of FreeType's hinted
-# 1x raster. All of it happens here: the bitmaps cost the same to draw at run time.
+# Glyphs are drawn SS times larger and box-filtered down, which gives exact area coverage instead
+# of FreeType's hinted 1x raster. No stem dilation: the macOS-style thickening of white text made
+# it heavy and blurred once the TV scales 1080p up to its 4K panel, unlike tvOS's own text.
 SS = 10
-LUMINANCE = 1.0
 TNUM = ["tnum"]   # digits only: Inter's tnum also widens the space, hyphen and brackets
-
-
-def dilation(px):
-    return min(px * (0.0058 + 0.01 * LUMINANCE), 0.3)
 
 
 def inter(weight, px, size):
@@ -104,7 +94,6 @@ def inter(weight, px, size):
 def build(name, weight, px, track, chars):
     font = inter(weight, px, px)
     big = inter(weight, px, px * SS)   # the optical size of the real pixel size, not of the 10x master
-    stroke = round(dilation(px) * SS)
     ascent, descent = font.getmetrics()
     chars = sorted(set(chars), key=ord)
     bitmap, dscs = bytearray(), ["{.bitmap_index = 0, .adv_w = 0, .box_w = 0, .box_h = 0, .ofs_x = 0, .ofs_y = 0}"]
@@ -115,13 +104,10 @@ def build(name, weight, px, track, chars):
         if r - l <= 0 or b - t <= 0:
             dscs.append(f"{{.bitmap_index = {len(bitmap)}, .adv_w = {adv}, .box_w = 0, .box_h = 0, .ofs_x = 0, .ofs_y = 0}}")
             continue
-        # 2 px of margin: the dilation and the unhinted outline may reach past the 1x box
+        # 2 px of margin: the unhinted outline may reach past the 1x box
         x0, y0, w, h = l - 2, t - 2, r - l + 4, b - t + 4
         hi = Image.new("L", (w * SS, h * SS), 0)
-        # the stroke also grows the glyph downward by `stroke`: lift it by as much, so the bottom
-        # stays on the baseline and the top gains twice the dilation, as on macOS
-        ImageDraw.Draw(hi).text((-x0 * SS, -y0 * SS - stroke), ch, font=big, fill=255, anchor="ls",
-                                stroke_width=stroke, stroke_fill=255, features=feats)
+        ImageDraw.Draw(hi).text((-x0 * SS, -y0 * SS), ch, font=big, fill=255, anchor="ls", features=feats)
         img = hi.resize((w, h), Image.BOX)
         bl, bt, br, bb = img.getbbox()
         img = img.crop((bl, bt, br, bb))

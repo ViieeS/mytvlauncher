@@ -352,7 +352,7 @@ static void build_photos(lv_obj_t *p, bool embedded) {
     sv.ph_time = NULL;
     sv.ph_wx = NULL;
     if (sv.env.pc_pos == PC_OFF && !embedded) return;
-    /* .ambient__block: 120px/650 time, 32px period, 28px weather + date; frosted = .58 white */
+    /* .ambient__block: 120px/650 time, 32px period, weather + date in Body; frosted = .58 white */
     static const int SIZE_ZOOM[5] = { 179, 256, 358, 486, 666 };   /* .7 1 1.4 1.9 2.6 */
     lv_obj_t *blk = box(p, 0, 0, 1000, 240);
     lv_obj_t *row = box(blk, 0, 0, 1000, 120);
@@ -369,9 +369,9 @@ static void build_photos(lv_obj_t *p, bool embedded) {
         sv.ph_wx_icon = sprite(wr, &wx_cloud, 0xffffff, 0xe6);
         lv_obj_set_style_img_recolor_opa(sv.ph_wx_icon, 0, 0);
         lv_obj_set_pos(sv.ph_wx_icon, 0, 2);
-        sv.ph_wx = text(wr, &font_28m, 0xffffff, 0xe6, "");
+        sv.ph_wx = text(wr, &font_body, 0xffffff, 0xe6, "");
         lv_obj_set_pos(sv.ph_wx, 35, 0);
-        sv.ph_date = text(blk, &font_28m, 0xffffff, 0xd9, "");
+        sv.ph_date = text(blk, &font_body, 0xffffff, 0xd9, "");
         lv_obj_set_pos(sv.ph_date, 0, y + 40);
     }
     int bh = y + (sv.env.info ? 80 : 0);
@@ -399,7 +399,7 @@ static void build_photos(lv_obj_t *p, bool embedded) {
 static void clock_column(lv_obj_t *p, const lv_font_t *tf, uint32_t color, bool period, int dy) {
     char t[16], pr[4];
     fmt_time(t, sizeof(t), true, period, pr);
-    int th = lv_font_get_line_height(tf), sh = lv_font_get_line_height(&sb_sub);
+    int th = lv_font_get_line_height(tf), sh = lv_font_get_line_height(&font_headline);
     int y = (H - (th + 24 + sh)) / 2 + dy;
     lv_obj_t *row = box(p, 0, y, W, th);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
@@ -411,7 +411,7 @@ static void clock_column(lv_obj_t *p, const lv_font_t *tf, uint32_t color, bool 
     if (!pr[0]) lv_obj_add_flag(sv.period, LV_OBJ_FLAG_HIDDEN);
     char s[224];
     sub_text(s, sizeof(s));
-    sv.sub = centered(p, &sb_sub, night_now() ? 0xff5a3c : 0xffffff, night_now() ? 0xb3 : 0xc7, s, y + th + 24);
+    sv.sub = centered(p, &font_headline, night_now() ? 0xff5a3c : 0xffffff, night_now() ? 0xb3 : 0xc7, s, y + th + 24);
 }
 
 /* The analog dial: ticks sprite, numerals 1-12 at r 68, three rotated hands, hub. */
@@ -479,15 +479,15 @@ static void build_calendar(lv_obj_t *p, int x0, int ytop) {
     uint32_t accent = night ? sb_color() : CAL_RED;
     time_t now = time(NULL);
     struct tm t = *localtime(&now);
-    lv_obj_set_pos(text(p, &sb_month, accent, LV_OPA_COVER, MO[t.tm_mon]), x0, ytop);
-    int y = ytop + lv_font_get_line_height(&sb_month) + 26;
+    lv_obj_set_pos(text(p, &font_title2, accent, LV_OPA_COVER, MO[t.tm_mon]), x0, ytop);
+    int y = ytop + lv_font_get_line_height(&font_title2) + 26;
     const float cw = 760 / 7.f;
     static const char *WDN[7] = { "S", "M", "T", "W", "T", "F", "S" };
     for (int i = 0; i < 7; i++) {
-        lv_obj_t *l = text(p, &sb_wd, night ? accent : 0xffffff, night ? 0x8c : 0x9e, WDN[i]);
+        lv_obj_t *l = text(p, &font_headline, night ? accent : 0xffffff, night ? 0x8c : 0x9e, WDN[i]);
         lv_obj_set_width(l, (int) cw);
         lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
-        lv_obj_set_pos(l, x0 + (int) (i * cw), y + (64 - lv_font_get_line_height(&sb_wd)) / 2);
+        lv_obj_set_pos(l, x0 + (int) (i * cw), y + (64 - lv_font_get_line_height(&font_headline)) / 2);
     }
     y += 64 + 14;
     struct tm first = t;
@@ -509,10 +509,10 @@ static void build_calendar(lv_obj_t *p, int x0, int ytop) {
         snprintf(b, sizeof(b), "%d", d);
         uint32_t col_c = today ? (night ? 0x000000 : 0xffffff) : night ? accent : 0xffffff;
         lv_opa_t op = today ? LV_OPA_COVER : weekend ? (night ? 0x8c : 0x80) : LV_OPA_COVER;
-        lv_obj_t *l = text(p, &sb_day, col_c, op, b);
+        lv_obj_t *l = text(p, &font_title3, col_c, op, b);
         lv_obj_set_width(l, 78);
         lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
-        lv_obj_set_pos(l, cx - 39, cy - lv_font_get_line_height(&sb_day) / 2);
+        lv_obj_set_pos(l, cx - 39, cy - lv_font_get_line_height(&font_title3) / 2);
     }
 }
 
@@ -546,10 +546,10 @@ static void build_blobs(lv_obj_t *p, bool flow) {
     char t[16], s[224];
     fmt_time(t, sizeof(t), true, false, NULL);
     sub_text(s, sizeof(s));
-    int sh = lv_font_get_line_height(&sb_sub), th = lv_font_get_line_height(&sb_small);
+    int sh = lv_font_get_line_height(&font_headline), th = lv_font_get_line_height(&sb_small);
     sv.time = text(p, &sb_small, sb_color(), LV_OPA_COVER, t);
     lv_obj_set_pos(sv.time, 100, H - 80 - sh - 8 - th);
-    sv.sub = text(p, &sb_sub, night_now() ? 0xff5a3c : 0xffffff, night_now() ? 0xb3 : 0xc7, s);
+    sv.sub = text(p, &font_headline, night_now() ? 0xff5a3c : 0xffffff, night_now() ? 0xb3 : 0xc7, s);
     lv_obj_set_pos(sv.sub, 100, H - 80 - sh);
 }
 
@@ -603,17 +603,17 @@ static void build_face(void) {
                 const char *sp = strstr(w, "\xC2\xB0");
                 if (sp) snprintf(cond, sizeof(cond), "%s", sp[2] == ' ' ? sp + 3 : sp + 2);
             }
-            int lp = lv_font_get_line_height(&sb_place), lt = lv_font_get_line_height(&sb_temp),
-                lc = lv_font_get_line_height(&sb_cond), ls = lv_font_get_line_height(&sb_sub);
+            int lp = lv_font_get_line_height(&font_title3), lt = lv_font_get_line_height(&sb_temp),
+                lc = lv_font_get_line_height(&font_title1), ls = lv_font_get_line_height(&font_headline);
             int y = (H - (lp + lt + lc + 24 + ls)) / 2;
-            centered(p, &sb_place, 0xffffff, 0xcc, place, y);
+            centered(p, &font_title3, 0xffffff, 0xcc, place, y);
             centered(p, &sb_temp, c, LV_OPA_COVER, temp, y + lp);
-            centered(p, &sb_cond, 0xffffff, LV_OPA_COVER, cond, y + lp + lt);
+            centered(p, &font_title1, 0xffffff, LV_OPA_COVER, cond, y + lp + lt);
             char t[16], d[48], s[80];
             fmt_time(t, sizeof(t), true, false, NULL);
             long_date(d, sizeof(d));
             snprintf(s, sizeof(s), "%s \xC2\xB7 %s", d, t);
-            sv.sub = centered(p, &sb_sub, night_now() ? 0xff5a3c : 0xffffff, night_now() ? 0xb3 : 0xc7, s, y + lp + lt + lc + 24);
+            sv.sub = centered(p, &font_headline, night_now() ? 0xff5a3c : 0xffffff, night_now() ? 0xb3 : 0xc7, s, y + lp + lt + lc + 24);
             break;
         }
         case SB_FADE:
@@ -687,7 +687,7 @@ void standby_open(const saver_env_t *env, int face, int color) {
      * (tvOS safe area; lumen 28) */
     char h[96];
     snprintf(h, sizeof(h), "%s \xC2\xB7 \xE2\x97\x80 \xE2\x96\xB6 face \xC2\xB7 \xE2\x96\xB2 \xE2\x96\xBC colour \xC2\xB7 OK exit", FACE_NAMES[sv.face]);
-    sv.hint = centered(sv.root, &font_23m, 0xffffff, 0x8c, h, H - 60 - lv_font_get_line_height(&font_23m));
+    sv.hint = centered(sv.root, &font_caption2, 0xffffff, 0x8c, h, H - 60 - lv_font_get_line_height(&font_caption2));
     lv_anim_t an;
     lv_anim_init(&an);
     lv_anim_set_var(&an, sv.hint);
@@ -716,7 +716,7 @@ void photos_open(const saver_env_t *env) {
 /* Fonts whose glyphs are big enough for their first upload to show (460 px digits: a face not
  * seen yet stalled 40-60 ms). The text fonts' glyphs are small and come as they are drawn. */
 static const lv_font_t *const WARM_FONTS[] = { &sb_time, &sb_time_light, &sb_temp, &sb_small, &sb_period,
-                                               &sb_numeral, &sb_month, &sb_day, &sb_wd };
+                                               &sb_numeral, &font_title2, &font_title3, &font_headline };
 
 int saver_warm(void) {
     if (sv.mode == MODE_NONE || (int32_t) (lv_tick_get() - sv.warm_from) < 0) return 0;

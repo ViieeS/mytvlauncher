@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- All text in myTV follows the tvOS type scale from Apple's Human Interface Guidelines: Title 1,
+  Title 2, Title 3, Headline, Callout, Body, Caption 1 and Caption 2, at their sizes and in Medium,
+  or Bold where a title needs emphasis. Each place uses the style for its role: panel and page
+  titles, row names, captions, the status clock and the weather. No text is under 23 px. Only the
+  big clock faces and the tile monograms stay larger than the scale.
+- Text is sharper: white text is no longer thickened, which blurred it once the TV scaled the
+  picture up to its 4K panel.
+
 ## [1.3.0] - 2026-11-30
 
 ### Added
