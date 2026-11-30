@@ -522,7 +522,7 @@ static void frame_dump(SDL_Renderer *r, SDL_Texture *tex) {
     FILE *f = fopen(p, "wb");
     if (!f) { dump_left = 0; return; }
     fprintf(f, "P6\n%d %d\n255\n", dump_rect.w, dump_rect.h);
-    for (int i = 0; i < dump_rect.w * dump_rect.h; i++) fwrite(&px[i * 4], 1, 1, f), fwrite(&px[i * 4 + 1], 1, 1, f), fwrite(&px[i * 4 + 2], 1, 1, f);
+    for (int i = 0; i < dump_rect.w * dump_rect.h; i++) fwrite(&px[i * 4 + 2], 1, 1, f), fwrite(&px[i * 4 + 1], 1, 1, f), fwrite(&px[i * 4], 1, 1, f);   /* ARGB8888 lies in memory as B,G,R,A */
     fclose(f);
     LOG("dump %s at %u\n", p, SDL_GetTicks());
     dump_left--;
@@ -4885,8 +4885,12 @@ static void cmd_cb(lv_timer_t *t) {
     else if (!strcmp(c, "countries")) { if (!settings_layer) open_settings(); settings_push(P_CHOICE, O_COUNTRY); }
     else if (sscanf(c, "scroll %d %d", &scroll_ms, &scroll_left) == 2) lv_timer_create(scroll_cb, (uint32_t) scroll_ms, NULL);
     else if (sscanf(c, "hover %d %d", &hover_x, &hover_y) == 2) { pointer_focus(hover_x, hover_y, false); sway_pointer(hover_x, hover_y); }
-    else if (sscanf(c, "dump %d %d %d %d %d", &dump_left, &dump_rect.x, &dump_rect.y, &dump_rect.w, &dump_rect.h) == 5) dump_idx = 0;
+    else if (sscanf(c, "dump %d %d %d %d %d", &dump_left, &dump_rect.x, &dump_rect.y, &dump_rect.w, &dump_rect.h) == 5) {
+        dump_idx = 0;
+        lv_obj_invalidate(lv_scr_act());   /* a still screen draws no frame, and the dump waits for one */
+    }
     else if (!strcmp(c, "standby")) { int t = prefs.ss_type; prefs.ss_type = 2; saver_start(); prefs.ss_type = t; }   /* not saved */
+    else if (!strcmp(c, "photos")) { int t = prefs.ss_type; prefs.ss_type = 1; saver_start(); prefs.ss_type = t; }
     else if (!strcmp(c, "statbeg")) { bench_on = true; bf_n = bf_sum = bf_max = bf_o16 = bf_o33 = 0; }
     else if (!strcmp(c, "statend")) {
         bench_on = false;
