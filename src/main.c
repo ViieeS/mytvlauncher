@@ -2290,8 +2290,10 @@ static void switcher_build(void) {
     for (int i = 0; i < sw_n; i++) {
         int a = app_by_id(sw_ids[i]);
         lv_obj_t *card = group(sw_strip, 60 + i * 456, 40, 400, 225 + 22 + 40, 40);
-        lv_obj_set_style_opa(card, 0xd9, 0);
-        lv_obj_set_style_opa(card, LV_OPA_COVER, LV_STATE_FOCUSED);
+        /* layered: plain opa fades each child on its own, so the icon blends over the already faded
+         * fill and its square shows on the card */
+        lv_obj_set_style_opa_layered(card, 0xd9, 0);
+        lv_obj_set_style_opa_layered(card, LV_OPA_COVER, LV_STATE_FOCUSED);
         lv_obj_set_style_transform_pivot_x(card, 200, 0);
         lv_obj_set_style_transform_pivot_y(card, 112, 0);
         lv_obj_set_style_transform_zoom(card, 282, LV_STATE_FOCUSED);   /* scale(1.1) */
