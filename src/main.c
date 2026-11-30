@@ -1484,15 +1484,17 @@ static lv_obj_t *dual_create(int l, lv_obj_t *parent) {
 /* ================================================================ images */
 
 /* Resample a decoded BGRA image to tw x th, alpha-weighted so transparent pixels do not bleed
- * their colour in. The caller owns the buffer. */
+ * their colour in. Each axis has its own scale: callers round tw and th separately. The caller
+ * owns the buffer; NULL when it cannot be allocated. */
 static uint8_t *rgba_scale(const uint8_t *px, int W, int H, int tw, int th) {
-    float sc = (float) tw / W;
+    float sx = (float) tw / W, sy = (float) th / H;
     uint8_t *out = malloc((size_t) tw * th * 4);
+    if (!out) return NULL;
     for (int y = 0; y < th; y++)
         for (int x = 0; x < tw; x++) {
-            if (sc > 1) {        /* enlarging: the box below would pick one pixel and show steps */
-                float fx = fmaxf((x + .5f) / sc - .5f, 0), fy = fmaxf((y + .5f) / sc - .5f, 0);
-                int ix = (int) fx, iy = (int) fy, jx = ix + 1 < W ? ix + 1 : ix, jy = iy + 1 < H ? iy + 1 : iy;
+            if (sx > 1 || sy > 1) {   /* enlarging: the box below would pick one pixel and show steps */
+                float fx = fmaxf((x + .5f) / sx - .5f, 0), fy = fmaxf((y + .5f) / sy - .5f, 0);
+                int ix = clampi((int) fx, 0, W - 1), iy = clampi((int) fy, 0, H - 1), jx = ix + 1 < W ? ix + 1 : ix, jy = iy + 1 < H ? iy + 1 : iy;
                 float ax = fx - ix, ay = fy - iy, w4[4] = { (1 - ax) * (1 - ay), ax * (1 - ay), (1 - ax) * ay, ax * ay };
                 const uint8_t *q[4] = { px + (iy * W + ix) * 4, px + (iy * W + jx) * 4, px + (jy * W + ix) * 4, px + (jy * W + jx) * 4 };
                 float sb = 0, sg = 0, sr = 0, sa = 0;
@@ -1507,7 +1509,7 @@ static uint8_t *rgba_scale(const uint8_t *px, int W, int H, int tw, int th) {
                 continue;
             }
             /* box filter over the source footprint, alpha-weighted */
-            int x0 = (int) (x / sc), x1 = (int) ((x + 1) / sc), y0 = (int) (y / sc), y1 = (int) ((y + 1) / sc);
+            int x0 = clampi((int) (x / sx), 0, W - 1), x1 = (int) ((x + 1) / sx), y0 = clampi((int) (y / sy), 0, H - 1), y1 = (int) ((y + 1) / sy);
             if (x1 <= x0) x1 = x0 + 1;
             if (y1 <= y0) y1 = y0 + 1;
             if (x1 > W) x1 = W;
@@ -1539,8 +1541,10 @@ static const lv_img_dsc_t *input_glyph(const char *name, int size) {
     if (!name[0]) return NULL;
     for (int i = 0; i < ninglyphs; i++)
         if (inglyphs[i].size == size && !strcmp(inglyphs[i].name, name)) return inglyphs[i].ok ? &inglyphs[i].img : NULL;
-    if (ninglyphs == (int) COUNT(inglyphs)) return NULL;
-    inglyph_t *e = &inglyphs[ninglyphs++];
+    inglyph_t *e = NULL;
+    for (int i = 0; i < ninglyphs && !e; i++) if (!inglyphs[i].name[0]) e = &inglyphs[i];   /* a miss inglyphs_retry() cleared */
+    if (!e && ninglyphs == (int) COUNT(inglyphs)) return NULL;
+    if (!e) e = &inglyphs[ninglyphs++];
     snprintf(e->name, sizeof(e->name), "%s", name);
     e->size = size;
     char path[512];
@@ -1553,6 +1557,7 @@ static const lv_img_dsc_t *input_glyph(const char *name, int size) {
     int th = size * H / W;
     uint8_t *out = rgba_scale(px, W, H, size, th);
     lv_img_decoder_close(&dsc);
+    if (!out) return NULL;
     for (int i = 0; i < size * th; i++) out[i * 4] = out[i * 4 + 1] = out[i * 4 + 2] = 0xFF;
     e->img.header.cf = LV_IMG_CF_TRUE_COLOR_ALPHA;
     e->img.header.w = size; e->img.header.h = th;
@@ -1640,6 +1645,7 @@ static void app_prepare(app_t *a) {
         int tw = (int) lroundf(W * sc), th = (int) lroundf(H * sc);
         uint8_t *out = rgba_scale(px, W, H, tw, th);
         lv_img_decoder_close(&d);
+        if (!out) { e->color = a->color; e->has_color = a->has_color; return; }   /* the monogram tile */
         glass_round_alpha(out, tw, th, 0.16f * (tw < th ? tw : th));
         e->img.header.cf = LV_IMG_CF_TRUE_COLOR_ALPHA;
         e->img.header.w = tw; e->img.header.h = th;
@@ -2226,7 +2232,8 @@ static int inputs_shown(ref_t *items) {
 
 /* The Inputs panel is a list, not the 3-column grid: an input is a device with a name, and the
  * rows read like the AirPlay picker: glyph, device, port. */
-static int inputs_panel_h(int n) { return IN_TOP + (n ? n * (IN_ROW_H + IN_ROW_GAP) - IN_ROW_GAP : 48) + 16; }
+#define IN_EMPTY_W (IN_W - 2 * (IN_PAD + 12))   /* the "no inputs" text wraps to two lines in the card */
+static int inputs_panel_h(int n) { return IN_TOP + (n ? n * (IN_ROW_H + IN_ROW_GAP) - IN_ROW_GAP : 8 + 2 * 32) + 16; }
 
 /* "HDMI 2" under the device name; the name itself is the TV's own label ("PS5 Game Console"). */
 static const char *input_sub(const input_t *in, char *buf, size_t sz) {
@@ -2298,7 +2305,11 @@ static void open_inputs(void) {
         panel_ref[i] = items[i];
         input_row(p, items[i].ref, i, IN_TOP + i * (IN_ROW_H + IN_ROW_GAP));
     }
-    if (!n) lv_obj_set_pos(label(p, &font_caption1, 0xAAAAAA, "No inputs selected: add some in Settings > Sources"), IN_PAD + 12, IN_TOP + 8);
+    if (!n) {
+        lv_obj_t *e = label(p, &font_caption1, 0xAAAAAA, "No inputs selected: add some in Settings > Sources");
+        lv_obj_set_width(e, IN_EMPTY_W);
+        lv_obj_set_pos(e, IN_PAD + 12, IN_TOP + 8);
+    }
     ui.zone = Z_PANEL;
     ui.panel = 0;
 }
@@ -2424,6 +2435,15 @@ static int sw_n, sw_sel;
 static bool sw_on_all;
 
 static void switcher_build(void) {
+    /* an app can be uninstalled while the list is up: drop the ids that no longer resolve */
+    int k = 0;
+    for (int i = 0; i < sw_n; i++)
+        if (input_by_id(sw_ids[i]) >= 0 || app_by_id(sw_ids[i]) >= 0) {
+            if (k != i) memcpy(sw_ids[k], sw_ids[i], sizeof(sw_ids[k]));
+            k++;
+        }
+    sw_n = k;
+    sw_sel = clampi(sw_sel, 0, sw_n - 1);
     lv_obj_clean(switcher_layer);
     lv_obj_t *t = label(switcher_layer, &font_title3_bold, 0xFFFFFF, "Recent Apps");
     lv_obj_set_width(t, SCR_W);
