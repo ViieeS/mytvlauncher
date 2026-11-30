@@ -5069,6 +5069,7 @@ static void safe_check(const char *scene) {
 
 static void cmd_cb(lv_timer_t *t) {
     (void) t;
+    if (dump_left > 0) lv_obj_invalidate(lv_scr_act());   /* `dump n`: a frame for each of the n, still screen or not */
     char c[32] = "";
     int seq = cmd_read(c);
     if (seq < 0 || seq == cmd_last_seq) return;
