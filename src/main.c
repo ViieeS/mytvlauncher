@@ -28,6 +28,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <dirent.h>
 #include <errno.h>
 #include <sys/stat.h>
 #include <time.h>
@@ -4128,9 +4129,42 @@ static const char *settings_value(cJSON *j, const char *key) {
     return cJSON_IsString(v) ? v->valuestring : NULL;
 }
 
+/* Delete the cached icons of launch points that are gone, whoever uninstalled them. The ids come from
+ * the whole list, not apps[], which stops at MAX_APPS. An empty list is never a reason to wipe the
+ * cache. The jail unlinks the root-owned copies itself: icons/ is 0777 without the sticky bit. */
+static void icons_prune(cJSON *lps) {
+    if (!cJSON_GetArraySize(lps)) return;
+    DIR *d = opendir(DATA_DIR "/icons");
+    if (!d) return;
+    int n = 0;
+    struct dirent *e;
+    while ((e = readdir(d))) {
+        char id[256];
+        size_t len = strlen(e->d_name);
+        if (len < 5 || len >= sizeof(id) || strcmp(e->d_name + len - 4, ".png")) continue;
+        memcpy(id, e->d_name, len - 4);
+        id[len - 4] = 0;
+        if (len > 6 && !strcmp(id + len - 6, ".L")) id[len - 6] = 0;
+        bool listed = !strcmp(id, SELF_ID);
+        cJSON *lp;
+        cJSON_ArrayForEach(lp, lps) {
+            cJSON *lid = cJSON_GetObjectItem(lp, "id");
+            if (cJSON_IsString(lid) && !strcmp(lid->valuestring, id)) { listed = true; break; }
+        }
+        if (listed) continue;
+        char p[512];
+        snprintf(p, sizeof(p), "%s/icons/%s", DATA_DIR, e->d_name);
+        if (unlink(p)) LOG("icons_prune: %s: %s\n", e->d_name, strerror(errno));
+        else n++;
+    }
+    closedir(d);
+    if (n) LOG("icons_prune: %d removed\n", n);
+}
+
 static void apps_loaded(cJSON *j) {
     cJSON *lps = cJSON_GetObjectItem(j, "launchPoints"), *lp;
     if (!cJSON_IsArray(lps)) return;
+    icons_prune(lps);
     for (int i = 0; i < napps; i++) { free(apps[i].id); free(apps[i].title); free(apps[i].icon); }   /* a reload */
     napps = 0;
     cJSON_ArrayForEach(lp, lps) {
