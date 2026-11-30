@@ -294,7 +294,7 @@ static bool src_is_hidden(const char *app_id) {
 /* ================================================================ Luna */
 
 typedef enum { RQ_APPS, RQ_PIC, RQ_SND, RQ_SLEEP, RQ_INPUTS,
-               RQ_TIMEFMT, RQ_RUNNING, RQ_UNINSTALL, RQ_ACT, RQ_ICONS, RQ_HOMEHOOK, RQ_KEYS, RQ_N } rq_t;
+               RQ_TIMEFMT, RQ_RUNNING, RQ_UNINSTALL, RQ_ACT, RQ_ICONS, RQ_HOMEHOOK, RQ_KEYS, RQ_APPS_SUB, RQ_N } rq_t;
 
 typedef struct { rq_t kind; bool root; char *json; } reply_t;
 static pthread_mutex_t rq_mtx = PTHREAD_MUTEX_INITIALIZER;
@@ -322,13 +322,13 @@ static bool rq_push(rq_t k, bool root, LSMessage *m) {
     static bool cb_##k(LSHandle *s, LSMessage *m, void *c) { (void) s; (void) c; return rq_push(k, false, m); } \
     static bool cbr_##k(LSHandle *s, LSMessage *m, void *c) { (void) s; (void) c; return rq_push(k, true, m); }
 RQ_CB(RQ_APPS) RQ_CB(RQ_PIC) RQ_CB(RQ_SND) RQ_CB(RQ_SLEEP)
-RQ_CB(RQ_INPUTS) RQ_CB(RQ_TIMEFMT) RQ_CB(RQ_RUNNING) RQ_CB(RQ_UNINSTALL) RQ_CB(RQ_ACT) RQ_CB(RQ_ICONS)
+RQ_CB(RQ_INPUTS) RQ_CB(RQ_TIMEFMT) RQ_CB(RQ_RUNNING) RQ_CB(RQ_UNINSTALL) RQ_CB(RQ_ACT) RQ_CB(RQ_ICONS) RQ_CB(RQ_APPS_SUB)
 RQ_CB(RQ_HOMEHOOK) RQ_CB(RQ_KEYS)
 static const LSFilterFunc rq_cbs[RQ_N][2] = {
     { cb_RQ_APPS, cbr_RQ_APPS }, { cb_RQ_PIC, cbr_RQ_PIC }, { cb_RQ_SND, cbr_RQ_SND },
     { cb_RQ_SLEEP, cbr_RQ_SLEEP }, { cb_RQ_INPUTS, cbr_RQ_INPUTS }, { cb_RQ_TIMEFMT, cbr_RQ_TIMEFMT },
     { cb_RQ_RUNNING, cbr_RQ_RUNNING }, { cb_RQ_UNINSTALL, cbr_RQ_UNINSTALL }, { cb_RQ_ACT, cbr_RQ_ACT },
-    { cb_RQ_ICONS, cbr_RQ_ICONS }, { cb_RQ_HOMEHOOK, cbr_RQ_HOMEHOOK }, { cb_RQ_KEYS, cbr_RQ_KEYS },
+    { cb_RQ_ICONS, cbr_RQ_ICONS }, { cb_RQ_HOMEHOOK, cbr_RQ_HOMEHOOK }, { cb_RQ_KEYS, cbr_RQ_KEYS }, { cb_RQ_APPS_SUB, cbr_RQ_APPS_SUB },
 };
 static bool rq_raw[RQ_N];     /* a shell command through the Homebrew exec, not a luna call */
 
@@ -336,7 +336,7 @@ static bool rq_raw[RQ_N];     /* a shell command through the Homebrew exec, not 
  * sandboxed app is refused. The reply's stdoutString carries the real response. */
 static void rq_send_path(rq_t k, bool root) {
     HContext *c = &rq_ctx[k][root];
-    c->callback = rq_cbs[k][root]; c->multiple = 0; c->pub = 1;
+    c->callback = rq_cbs[k][root]; c->multiple = (k == RQ_APPS_SUB); c->pub = 1;
     if (!root) { HLunaServiceCall(rq_uri[k], rq_payload[k], c); return; }
     char cmd[1100], esc[2200];
     if (rq_raw[k]) snprintf(cmd, sizeof(cmd), "%s", rq_payload[k]);
@@ -4152,6 +4152,24 @@ static void apps_loaded(cJSON *j) {
     panels_prefetch();
 }
 
+/* An install or uninstall by someone else arrives as a subscription event, not a list. An
+ * install fires several in a row, so wait for quiet and re-read the whole list once. */
+static lv_timer_t *apps_debounce;
+
+/* The tile list is rebuilt, and an open context menu (Uninstall's second OK) resolves its app
+ * from the current row and column: wait until the menu is closed. */
+static void apps_refresh_cb(lv_timer_t *t) {
+    if (ui.zone == Z_CTX) return;
+    apps_debounce = NULL;
+    lv_timer_del(t);
+    rq_send(RQ_APPS, false, "luna://com.webos.applicationManager/listLaunchPoints", "{}", NULL);
+}
+
+static void apps_changed(void) {
+    if (apps_debounce) { lv_timer_reset(apps_debounce); return; }
+    apps_debounce = lv_timer_create(apps_refresh_cb, 1500, NULL);
+}
+
 static void inputs_loaded(cJSON *j) {
     cJSON *devs = cJSON_GetObjectItem(j, "devices"), *d;
     if (!cJSON_IsArray(devs)) return;
@@ -4275,6 +4293,12 @@ static void replies_drain(void) {
             else if (rq_fail[k][0]) show_toast(rq_fail[k], true);
         } else switch (k) {
             case RQ_APPS: apps_loaded(j); break;
+            case RQ_APPS_SUB:
+                if (cJSON_IsArray(cJSON_GetObjectItem(j, "launchPoints"))) {                  /* first reply: the full list */
+                    LOG("apps subscription: %s\n", q[i].root ? "root fallback, no later events" : "direct");
+                    apps_loaded(j);
+                } else apps_changed();                                                        /* later: one add/remove/update event */
+                break;
             case RQ_PIC: {
                 const char *v = settings_value(j, "pictureMode"), *bl = settings_value(j, "backlight"), *eye = settings_value(j, "eyeComfortMode");
                 if (v) snprintf(tv.picture, sizeof(tv.picture), "%s", v);
@@ -4910,7 +4934,7 @@ int main(void) {
     lv_timer_t *rp = lv_timer_create(running_poll, 2500, NULL);   /* lumen: first look after 2.5 s */
     lv_timer_set_repeat_count(rp, 1);
     lv_timer_create(running_poll, 5000, NULL);
-    rq_send(RQ_APPS, false, "luna://com.webos.applicationManager/listLaunchPoints", "{}", NULL);
+    rq_send(RQ_APPS_SUB, false, "luna://com.webos.applicationManager/listLaunchPoints", "{\"subscribe\":true}", NULL);
     rq_send(RQ_INPUTS, false, "luna://com.webos.service.eim/getAllInputStatus", "{}", NULL);
     rq_send(RQ_TIMEFMT, false, "luna://com.webos.service.systemservice/getPreferences", "{\"keys\":[\"timeFormat\"]}", NULL);
     homehook_query();    /* the hold-OK menu offers button binding only in hook mode */
