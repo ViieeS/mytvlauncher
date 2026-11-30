@@ -15,6 +15,15 @@ All notable changes to this project are documented here. The format follows
   big clock faces and the tile monograms stay larger than the scale.
 - Text is sharper: white text is no longer thickened, which blurred it once the TV scaled the
   picture up to its 4K panel.
+- The Inputs panel is a list: each input shows the TV's own artwork for the device, its name and
+  its HDMI port. An input with nothing connected is dimmed and says so. The list follows devices
+  plugged in while you were in an app. The input tiles in Settings > Sources use the same artwork.
+- Recent Apps shows only what it can open again: apps on the TV and inputs, each input under its
+  own name and artwork. The TV's own services, such as LG Home, no longer appear as bare ids.
+
+### Fixed
+
+- In Recent Apps, an app's icon no longer shows as a darker square on its card.
 
 ## [1.3.0] - 2026-11-30
 

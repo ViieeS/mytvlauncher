@@ -68,6 +68,14 @@ static const int FOCUS_ZOOMS[3] = { 277, 297, 323 };   /* focusStrength subtle 1
 #define LONG_PRESS_MS 600         /* rt.longPressMs */
 #define KEY_REPEAT_MS 90
 #define TOAST_MS 2200
+#define PANEL_W 760               /* .panel: the folder card */
+#define IN_W 520                  /* Inputs: its own card, narrower than .panel's grid of tiles */
+#define IN_PAD 16                 /* a row pill and the title inset in the card */
+#define IN_ROW_W (IN_W - 2 * IN_PAD)
+#define IN_ROW_H 64
+#define IN_ROW_GAP 5
+#define IN_TOP 68                 /* first row: under the title */
+#define IN_GLYPH 44               /* the device glyph in a row, drawn down from INPUT_GLYPH */
 #define PANEL_TILE_W 200          /* .panel: tile 200x120, radius 24, gap 24, 3 per row */
 #define PANEL_TILE_H 120
 #define PANEL_TILE_R 24
@@ -144,12 +152,19 @@ static struct {
     int clock_size, clock_weight, clock_pos;           /* 0-4 (1 normal), 0-2 (1 regular), 0 left 1 centre 2 right */
 } prefs = { false, (1 << WP_COUNT) - 1, true, 0, 0, true, true, 1, "", "", 6, false, false, true, true, false, false, 1, 0, 10, 0, PC_BL, 1, true, false, false, 30, 0, 0, 0, SB_DIGITAL, 0, 0, false, false, false, 1, 1, 0 };
 
-typedef struct { char app_id[48]; char label[48]; } input_t;
+/* `icon` is the file name eim gives for the TV's own input artwork. No "current input" mark:
+ * while the list is up myTV itself is on screen, and eim's `activate` flags the ARC audio port. */
+typedef struct { char app_id[48]; char label[48]; char icon[40]; int port; bool connected; } input_t;
 static input_t inputs[12];
 static int ninputs;
 
 static int app_by_id(const char *id) {
     for (int i = 0; i < napps; i++) if (!strcmp(apps[i].id, id)) return i;
+    return -1;
+}
+
+static int input_by_id(const char *id) {
+    for (int i = 0; i < ninputs; i++) if (!strcmp(inputs[i].app_id, id)) return i;
     return -1;
 }
 
@@ -295,7 +310,7 @@ static bool src_is_hidden(const char *app_id) {
 /* ================================================================ Luna */
 
 typedef enum { RQ_APPS, RQ_PIC, RQ_SND, RQ_SLEEP, RQ_INPUTS,
-               RQ_TIMEFMT, RQ_RUNNING, RQ_UNINSTALL, RQ_ACT, RQ_ICONS, RQ_HOMEHOOK, RQ_KEYS, RQ_APPS_SUB, RQ_N } rq_t;
+               RQ_TIMEFMT, RQ_RUNNING, RQ_UNINSTALL, RQ_ACT, RQ_ICONS, RQ_INICONS, RQ_HOMEHOOK, RQ_KEYS, RQ_APPS_SUB, RQ_N } rq_t;
 
 typedef struct { rq_t kind; bool root; char *json; } reply_t;
 static pthread_mutex_t rq_mtx = PTHREAD_MUTEX_INITIALIZER;
@@ -323,13 +338,13 @@ static bool rq_push(rq_t k, bool root, LSMessage *m) {
     static bool cb_##k(LSHandle *s, LSMessage *m, void *c) { (void) s; (void) c; return rq_push(k, false, m); } \
     static bool cbr_##k(LSHandle *s, LSMessage *m, void *c) { (void) s; (void) c; return rq_push(k, true, m); }
 RQ_CB(RQ_APPS) RQ_CB(RQ_PIC) RQ_CB(RQ_SND) RQ_CB(RQ_SLEEP)
-RQ_CB(RQ_INPUTS) RQ_CB(RQ_TIMEFMT) RQ_CB(RQ_RUNNING) RQ_CB(RQ_UNINSTALL) RQ_CB(RQ_ACT) RQ_CB(RQ_ICONS) RQ_CB(RQ_APPS_SUB)
+RQ_CB(RQ_INPUTS) RQ_CB(RQ_TIMEFMT) RQ_CB(RQ_RUNNING) RQ_CB(RQ_UNINSTALL) RQ_CB(RQ_ACT) RQ_CB(RQ_ICONS) RQ_CB(RQ_INICONS) RQ_CB(RQ_APPS_SUB)
 RQ_CB(RQ_HOMEHOOK) RQ_CB(RQ_KEYS)
 static const LSFilterFunc rq_cbs[RQ_N][2] = {
     { cb_RQ_APPS, cbr_RQ_APPS }, { cb_RQ_PIC, cbr_RQ_PIC }, { cb_RQ_SND, cbr_RQ_SND },
     { cb_RQ_SLEEP, cbr_RQ_SLEEP }, { cb_RQ_INPUTS, cbr_RQ_INPUTS }, { cb_RQ_TIMEFMT, cbr_RQ_TIMEFMT },
     { cb_RQ_RUNNING, cbr_RQ_RUNNING }, { cb_RQ_UNINSTALL, cbr_RQ_UNINSTALL }, { cb_RQ_ACT, cbr_RQ_ACT },
-    { cb_RQ_ICONS, cbr_RQ_ICONS }, { cb_RQ_HOMEHOOK, cbr_RQ_HOMEHOOK }, { cb_RQ_KEYS, cbr_RQ_KEYS }, { cb_RQ_APPS_SUB, cbr_RQ_APPS_SUB },
+    { cb_RQ_ICONS, cbr_RQ_ICONS }, { cb_RQ_INICONS, cbr_RQ_INICONS }, { cb_RQ_HOMEHOOK, cbr_RQ_HOMEHOOK }, { cb_RQ_KEYS, cbr_RQ_KEYS }, { cb_RQ_APPS_SUB, cbr_RQ_APPS_SUB },
 };
 static bool rq_raw[RQ_N];     /* a shell command through the Homebrew exec, not a luna call */
 
@@ -997,7 +1012,7 @@ static void glass_geom(int kind, int w, int *x, int *y, int *r, const glass_styl
             *x = PILL_X[(kind - G_PILL0) % 2]; *y = PILL_Y; *r = PILL / 2;
             *st = kind >= G_PILL0_F ? &GS_PILL_F : &GS_PILL;
             break;
-        case G_INPUTS: *x = SCR_W - EDGE - 760; *y = 190; break;
+        case G_INPUTS: *x = SCR_W - EDGE - w; *y = 190; break;
         case G_CTX: *x = SCR_W / 2 - 220; *y = 300; *st = &GS_MENU; break;
         default: *x = SCR_W / 2 - 380; *y = 250; break;   /* G_FOLDER */
     }
@@ -1466,6 +1481,93 @@ static lv_obj_t *dual_create(int l, lv_obj_t *parent) {
     return layers[l].img[0];
 }
 
+/* ================================================================ images */
+
+/* Resample a decoded BGRA image to tw x th, alpha-weighted so transparent pixels do not bleed
+ * their colour in. The caller owns the buffer. */
+static uint8_t *rgba_scale(const uint8_t *px, int W, int H, int tw, int th) {
+    float sc = (float) tw / W;
+    uint8_t *out = malloc((size_t) tw * th * 4);
+    for (int y = 0; y < th; y++)
+        for (int x = 0; x < tw; x++) {
+            if (sc > 1) {        /* enlarging: the box below would pick one pixel and show steps */
+                float fx = fmaxf((x + .5f) / sc - .5f, 0), fy = fmaxf((y + .5f) / sc - .5f, 0);
+                int ix = (int) fx, iy = (int) fy, jx = ix + 1 < W ? ix + 1 : ix, jy = iy + 1 < H ? iy + 1 : iy;
+                float ax = fx - ix, ay = fy - iy, w4[4] = { (1 - ax) * (1 - ay), ax * (1 - ay), (1 - ax) * ay, ax * ay };
+                const uint8_t *q[4] = { px + (iy * W + ix) * 4, px + (iy * W + jx) * 4, px + (jy * W + ix) * 4, px + (jy * W + jx) * 4 };
+                float sb = 0, sg = 0, sr = 0, sa = 0;
+                for (int k = 0; k < 4; k++) {
+                    float wa = w4[k] * q[k][3];
+                    sb += q[k][0] * wa; sg += q[k][1] * wa; sr += q[k][2] * wa; sa += wa;
+                }
+                uint8_t *o = out + (y * tw + x) * 4;
+                if (sa > 0) { o[0] = (uint8_t) (sb / sa + .5f); o[1] = (uint8_t) (sg / sa + .5f); o[2] = (uint8_t) (sr / sa + .5f); }
+                else o[0] = o[1] = o[2] = 0;
+                o[3] = (uint8_t) (sa + .5f);
+                continue;
+            }
+            /* box filter over the source footprint, alpha-weighted */
+            int x0 = (int) (x / sc), x1 = (int) ((x + 1) / sc), y0 = (int) (y / sc), y1 = (int) ((y + 1) / sc);
+            if (x1 <= x0) x1 = x0 + 1;
+            if (y1 <= y0) y1 = y0 + 1;
+            if (x1 > W) x1 = W;
+            if (y1 > H) y1 = H;
+            unsigned sb = 0, sg = 0, sr = 0, sa = 0, n = 0;
+            for (int yy = y0; yy < y1; yy++)
+                for (int xx = x0; xx < x1; xx++) {
+                    const uint8_t *p = px + (yy * W + xx) * 4;
+                    sb += p[0] * p[3]; sg += p[1] * p[3]; sr += p[2] * p[3]; sa += p[3]; n++;
+                }
+            uint8_t *o = out + (y * tw + x) * 4;
+            if (sa) { o[0] = sb / sa; o[1] = sg / sa; o[2] = sr / sa; } else o[0] = o[1] = o[2] = 0;
+            o[3] = n ? sa / n : 0;
+        }
+    return out;
+}
+
+/* The TV's own input artwork, named by eim (`gameconsole.png`, `antenna.png`, `HDMI_4.png`):
+ * a dark grey glyph on transparent. The jail cannot see /usr/palm/plugins, so inicons_copy()
+ * puts the set into DATA_DIR as root. The glyph is repainted white here rather than with a
+ * recolour, which the SDL backend applies as a multiply and so can only darken. */
+#define INPUT_GLYPH 56
+#define SW_GLYPH 200              /* Recent Apps card: baked at size, a 2x zoom of INPUT_GLYPH blurs */
+typedef struct { char name[40]; int size; lv_img_dsc_t img; bool ok; } inglyph_t;
+static inglyph_t inglyphs[32];
+static int ninglyphs;
+
+static const lv_img_dsc_t *input_glyph(const char *name, int size) {
+    if (!name[0]) return NULL;
+    for (int i = 0; i < ninglyphs; i++)
+        if (inglyphs[i].size == size && !strcmp(inglyphs[i].name, name)) return inglyphs[i].ok ? &inglyphs[i].img : NULL;
+    if (ninglyphs == (int) COUNT(inglyphs)) return NULL;
+    inglyph_t *e = &inglyphs[ninglyphs++];
+    snprintf(e->name, sizeof(e->name), "%s", name);
+    e->size = size;
+    char path[512];
+    snprintf(path, sizeof(path), "A:%s/inicons/%s", DATA_DIR, name);
+    lv_img_decoder_dsc_t dsc;
+    if (lv_img_decoder_open(&dsc, path, lv_color_white(), 0) != LV_RES_OK) { LOG("input glyph %s: not there yet\n", name); return NULL; }
+    const uint8_t *px = dsc.img_data;
+    int W = dsc.header.w, H = dsc.header.h;
+    if (!px || W < 4 || H < 4) { lv_img_decoder_close(&dsc); return NULL; }
+    int th = size * H / W;
+    uint8_t *out = rgba_scale(px, W, H, size, th);
+    lv_img_decoder_close(&dsc);
+    for (int i = 0; i < size * th; i++) out[i * 4] = out[i * 4 + 1] = out[i * 4 + 2] = 0xFF;
+    e->img.header.cf = LV_IMG_CF_TRUE_COLOR_ALPHA;
+    e->img.header.w = size; e->img.header.h = th;
+    e->img.data_size = (uint32_t) size * th * 4;
+    e->img.data = out;
+    e->ok = true;
+    return &e->img;
+}
+
+/* The copies landed: forget the misses so the next lookup decodes them. A hit keeps its entry,
+ * because the SDL texture cache is keyed by the descriptor's address. */
+static void inglyphs_retry(void) {
+    for (int i = 0; i < ninglyphs; i++) if (!inglyphs[i].ok) inglyphs[i].name[0] = 0;
+}
+
 /* ================================================================ app icons */
 
 /* Decode, sample the brand colour, scale to lumen's icon box (66 % of the tile height, at most
@@ -1536,41 +1638,7 @@ static void app_prepare(app_t *a) {
 
         float sc = fminf(TILE_H * 0.66f / H, TILE_W * 0.70f / W);
         int tw = (int) lroundf(W * sc), th = (int) lroundf(H * sc);
-        uint8_t *out = malloc((size_t) tw * th * 4);
-        for (int y = 0; y < th; y++)
-            for (int x = 0; x < tw; x++) {
-                if (sc > 1) {        /* enlarging: the box below would pick one pixel and show steps */
-                    float fx = fmaxf((x + .5f) / sc - .5f, 0), fy = fmaxf((y + .5f) / sc - .5f, 0);
-                    int ix = (int) fx, iy = (int) fy, jx = ix + 1 < W ? ix + 1 : ix, jy = iy + 1 < H ? iy + 1 : iy;
-                    float ax = fx - ix, ay = fy - iy, w4[4] = { (1 - ax) * (1 - ay), ax * (1 - ay), (1 - ax) * ay, ax * ay };
-                    const uint8_t *q[4] = { px + (iy * W + ix) * 4, px + (iy * W + jx) * 4, px + (jy * W + ix) * 4, px + (jy * W + jx) * 4 };
-                    float sb = 0, sg = 0, sr = 0, sa = 0;
-                    for (int k = 0; k < 4; k++) {
-                        float wa = w4[k] * q[k][3];
-                        sb += q[k][0] * wa; sg += q[k][1] * wa; sr += q[k][2] * wa; sa += wa;
-                    }
-                    uint8_t *o = out + (y * tw + x) * 4;
-                    if (sa > 0) { o[0] = (uint8_t) (sb / sa + .5f); o[1] = (uint8_t) (sg / sa + .5f); o[2] = (uint8_t) (sr / sa + .5f); }
-                    else o[0] = o[1] = o[2] = 0;
-                    o[3] = (uint8_t) (sa + .5f);
-                    continue;
-                }
-                /* box filter over the source footprint, alpha-weighted */
-                int x0 = (int) (x / sc), x1 = (int) ((x + 1) / sc), y0 = (int) (y / sc), y1 = (int) ((y + 1) / sc);
-                if (x1 <= x0) x1 = x0 + 1;
-                if (y1 <= y0) y1 = y0 + 1;
-                if (x1 > W) x1 = W;
-                if (y1 > H) y1 = H;
-                unsigned sb = 0, sg = 0, sr = 0, sa = 0, n = 0;
-                for (int yy = y0; yy < y1; yy++)
-                    for (int xx = x0; xx < x1; xx++) {
-                        const uint8_t *p = px + (yy * W + xx) * 4;
-                        sb += p[0] * p[3]; sg += p[1] * p[3]; sr += p[2] * p[3]; sa += p[3]; n++;
-                    }
-                uint8_t *o = out + (y * tw + x) * 4;
-                if (sa) { o[0] = sb / sa; o[1] = sg / sa; o[2] = sr / sa; } else o[0] = o[1] = o[2] = 0;
-                o[3] = n ? sa / n : 0;
-            }
+        uint8_t *out = rgba_scale(px, W, H, tw, th);
         lv_img_decoder_close(&d);
         glass_round_alpha(out, tw, th, 0.16f * (tw < th ? tw : th));
         e->img.header.cf = LV_IMG_CF_TRUE_COLOR_ALPHA;
@@ -1608,6 +1676,14 @@ static void icons_copy(void) {
                       "chmod a+r icons/*; rm icons.todo; echo ok");
 }
 
+/* The input glyphs in one go: ~40 small PNGs, `medium` over `small` where both have the name.
+ * They change only with the TV's firmware, so this runs once per launch. */
+static void inicons_copy(void) {
+    rq_exec(RQ_INICONS, "cd " DATA_DIR " && mkdir -p inicons && A=/usr/palm/plugins/inputapps/assets && "
+                        "cp $A/small/*.png inicons/ 2>/dev/null; cp $A/medium/*.png inicons/ 2>/dev/null; "
+                        "chmod a+r inicons/*; echo ok");
+}
+
 /* The copies landed: re-prepare under a fresh entry, as the old descriptor's address keys a
  * texture already uploaded with the old pixels. */
 static void icons_copied(void) {
@@ -1626,7 +1702,7 @@ static void icons_copied(void) {
 
 /* ================================================================ styles */
 
-static lv_style_t st_tile, st_tile_f, st_tile_p, st_ptile, st_ptile_f, st_cc, st_cc_f, st_glint, st_glint_f;
+static lv_style_t st_tile, st_tile_f, st_tile_p, st_ptile, st_ptile_f, st_irow, st_irow_f, st_cc, st_cc_f, st_glint, st_glint_f;
 
 /* Focus zoom/lift transition shared by every focusable; Reduce motion sets its time to 0. */
 static lv_style_transition_dsc_t st_tr, st_tr_press;
@@ -1681,6 +1757,23 @@ static void styles_init(void) {
     lv_style_set_shadow_width(&st_ptile_f, 24);
     lv_style_set_shadow_ofs_y(&st_ptile_f, 14);
     lv_style_set_shadow_opa(&st_ptile_f, 0x59);
+
+    /* Inputs list row: a pill that fills white under the focus, like the settings rows. The
+     * labels and glyphs inside turn dark through their own focused styles. */
+    lv_style_init(&st_irow);
+    lv_style_set_radius(&st_irow, IN_ROW_H / 2);
+    lv_style_set_bg_color(&st_irow, lv_color_white());
+    lv_style_set_bg_opa(&st_irow, 0x14);
+    lv_style_set_shadow_color(&st_irow, lv_color_black());
+    lv_style_set_transform_pivot_x(&st_irow, IN_ROW_W / 2);
+    lv_style_set_transform_pivot_y(&st_irow, IN_ROW_H / 2);
+    lv_style_set_transition(&st_irow, &st_tr);
+    lv_style_init(&st_irow_f);
+    lv_style_set_bg_opa(&st_irow_f, LV_OPA_COVER);
+    lv_style_set_transform_zoom(&st_irow_f, 262);
+    lv_style_set_shadow_width(&st_irow_f, 24);
+    lv_style_set_shadow_ofs_y(&st_irow_f, 14);
+    lv_style_set_shadow_opa(&st_irow_f, 0x59);
 
     /* The glint is a child image above the icon, shown on the focused tile only. Not the tile's
      * bg_img: under the tile's radius LVGL draws a bg image through a corner mask whose texture it
@@ -1867,8 +1960,9 @@ static lv_obj_t *make_tile(lv_obj_t *parent, ref_t r, int x, int y, bool small, 
         for (int i = 0; i < folder_n[r.ref] && i < 4; i++)
             mini_tile(t, folder_items[r.ref][i], w * 12 / 100 + (i % 2) * (fw - mw), h * 14 / 100 + (i / 2) * (fh - mh), mw, mh);
     } else {
-        /* input: lumen's glyph image at 64 % of the tile; we draw the inputs line glyph */
-        lv_obj_t *i = image(t, &ic_inputs_76);
+        /* input: the TV's own artwork for that device, the generic glyph when it has none */
+        const lv_img_dsc_t *g = input_glyph(inputs[r.ref].icon, INPUT_GLYPH);
+        lv_obj_t *i = image(t, g ? g : &ic_inputs_76);
         lv_obj_set_style_img_opa(i, 0xd0, 0);
         lv_obj_center(i);
     }
@@ -2106,7 +2200,7 @@ static int grid3_layout(const ref_t *items, int n, int *ty) {
 static void grid_panel(int kind, const char *title, const ref_t *items, int n, zone_t z) {
     int ty[16];
     int h = grid3_layout(items, n, ty);
-    lv_obj_t *p = overlay_open(kind, 760, h);
+    lv_obj_t *p = overlay_open(kind, PANEL_W, h);
     lv_obj_set_pos(label(p, &font_title3_bold, C_TEXT, title), 36 + 6, 30);
     panel_n = n;
     for (int i = 0; i < n; i++) {
@@ -2121,10 +2215,60 @@ static void grid_panel(int kind, const char *title, const ref_t *items, int n, z
     if (!n) lv_obj_set_pos(label(p, &font_caption1, 0xAAAAAA, "No inputs selected: add some in Settings > Sources"), 42, 100);
 }
 
+/* The panel hangs from a fixed y, so the list may not grow past the screen: 11 rows reach 1028. */
+#define IN_MAX_ROWS 11
+
 static int inputs_shown(ref_t *items) {
     int n = 0;
-    for (int i = 0; i < ninputs && n < 15; i++) if (!src_is_hidden(inputs[i].app_id)) items[n++] = (ref_t) { IT_INPUT, i };
+    for (int i = 0; i < ninputs && n < IN_MAX_ROWS; i++) if (!src_is_hidden(inputs[i].app_id)) items[n++] = (ref_t) { IT_INPUT, i };
     return n;
+}
+
+/* The Inputs panel is a list, not the 3-column grid: an input is a device with a name, and the
+ * rows read like the AirPlay picker (glyph, device, port, a check on the one the TV is on). */
+static int inputs_panel_h(int n) { return IN_TOP + (n ? n * (IN_ROW_H + IN_ROW_GAP) - IN_ROW_GAP : 48) + 16; }
+
+/* "HDMI 2" under the device name; the name itself is the TV's own label ("PS5 Game Console"). */
+static const char *input_sub(const input_t *in, char *buf, size_t sz) {
+    if (!in->connected) return "Nothing connected";
+    if (strncmp(in->app_id, "com.webos.app.hdmi", 18) || !in->port) return "";
+    snprintf(buf, sz, "HDMI %d", in->port);
+    return buf;
+}
+
+static void input_row(lv_obj_t *p, int idx, int i, int y) {
+    const input_t *in = &inputs[idx];
+    lv_obj_t *r = box(p, IN_PAD, y, IN_ROW_W, IN_ROW_H);
+    lv_obj_add_style(r, &st_irow, 0);
+    lv_obj_add_style(r, &st_irow_f, LV_STATE_FOCUSED);
+    lv_obj_add_flag(r, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_user_data(r, TAG(Z_PANEL, 0, i));
+    panel_obj[i] = r;
+
+    const lv_img_dsc_t *g = input_glyph(in->icon, INPUT_GLYPH);
+    {
+        lv_obj_t *im = image(r, g ? g : &ic_inputs_76);
+        lv_obj_set_style_img_recolor(im, lv_color_hex(0x111111), LV_STATE_FOCUSED);
+        lv_obj_set_style_img_recolor_opa(im, LV_OPA_COVER, LV_STATE_FOCUSED);
+        lv_obj_set_style_img_opa(im, in->connected ? 0xe6 : 0x80, 0);
+        lv_img_set_zoom(im, 256 * IN_GLYPH / INPUT_GLYPH);   /* the cache is baked once, for the Sources tiles */
+        lv_obj_align(im, LV_ALIGN_LEFT_MID, 14 - (INPUT_GLYPH - IN_GLYPH) / 2, 0);
+    }
+    char buf[16];
+    const char *sub = input_sub(in, buf, sizeof(buf));
+    int tx = 14 + IN_GLYPH + 14, tw = IN_ROW_W - tx - 24;
+    lv_obj_t *t = label(r, &font_body, C_TEXT, in->label);
+    lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
+    lv_obj_set_size(t, tw, lv_font_get_line_height(&font_body));   /* one line: a long name dots, it never wraps onto the port */
+    lv_obj_set_style_text_color(t, lv_color_hex(0x111111), LV_STATE_FOCUSED);
+    lv_obj_set_style_text_opa(t, in->connected ? LV_OPA_COVER : 0xa6, 0);
+    lv_obj_align(t, LV_ALIGN_LEFT_MID, tx, sub[0] ? -13 : 0);
+    if (sub[0]) {
+        lv_obj_t *s = label(r, &font_caption2, C_TEXT, sub);
+        lv_obj_set_style_text_opa(s, 0x8c, 0);
+        lv_obj_set_style_text_color(s, lv_color_hex(0x111111), LV_STATE_FOCUSED);
+        lv_obj_align(s, LV_ALIGN_LEFT_MID, tx, 15);
+    }
 }
 static int folder_refs(int k, ref_t *items) {
     int n = folder_n[k] > 15 ? 15 : folder_n[k];
@@ -2136,20 +2280,33 @@ static int folder_refs(int k, ref_t *items) {
  * ready before they open. */
 static void panels_prefetch(void) {
     ref_t items[16];
-    glass_job(G_INPUTS, 760, grid3_layout(items, inputs_shown(items), NULL));
-    for (int k = 0; k < NFOLDERS; k++) if (folder_n[k]) glass_job(G_FOLDER, 760, grid3_layout(items, folder_refs(k, items), NULL));
+    glass_job(G_INPUTS, IN_W, inputs_panel_h(inputs_shown(items)));
+    for (int k = 0; k < NFOLDERS; k++) {
+        if (!folder_n[k]) continue;
+        int n = folder_refs(k, items);
+        glass_job(G_FOLDER, PANEL_W, grid3_layout(items, n, NULL));
+    }
 }
 
 static void open_inputs(void) {
     ref_t items[16];
-    grid_panel(G_INPUTS, "Inputs", items, inputs_shown(items), Z_PANEL);
+    int n = inputs_shown(items);
+    lv_obj_t *p = overlay_open(G_INPUTS, IN_W, inputs_panel_h(n));
+    lv_obj_set_pos(label(p, &font_callout, C_TEXT, "Inputs"), IN_PAD + 10, 22);
+    panel_n = n;
+    for (int i = 0; i < n; i++) {
+        panel_ref[i] = items[i];
+        input_row(p, items[i].ref, i, IN_TOP + i * (IN_ROW_H + IN_ROW_GAP));
+    }
+    if (!n) lv_obj_set_pos(label(p, &font_caption1, 0xAAAAAA, "No inputs selected: add some in Settings > Sources"), IN_PAD + 12, IN_TOP + 8);
     ui.zone = Z_PANEL;
     ui.panel = 0;
 }
 
 static void open_folder(int k) {
-    ref_t items[16];
-    grid_panel(G_FOLDER, FOLDER_NAMES[k], items, folder_refs(k, items), Z_FOLDER);
+    ref_t items[16] = { { 0, 0 } };   /* only the first n are filled; the rest keep gcc from guessing */
+    int n = folder_refs(k, items);
+    grid_panel(G_FOLDER, FOLDER_NAMES[k], items, n, Z_FOLDER);
     ui.zone = Z_FOLDER;
     ui.folder = k;
     ui.folder_sel = 0;
@@ -2288,7 +2445,7 @@ static void switcher_build(void) {
     sw_strip = box(switcher_layer, (SCR_W - w) / 2, strip_y, w, 225 + 22 + 40 + 80);
     lv_obj_clear_flag(sw_strip, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
     for (int i = 0; i < sw_n; i++) {
-        int a = app_by_id(sw_ids[i]);
+        int in = input_by_id(sw_ids[i]), a = in < 0 ? app_by_id(sw_ids[i]) : -1;
         lv_obj_t *card = group(sw_strip, 60 + i * 456, 40, 400, 225 + 22 + 40, 40);
         /* layered: plain opa fades each child on its own, so the icon blends over the already faded
          * fill and its square shows on the card */
@@ -2309,16 +2466,22 @@ static void switcher_build(void) {
         lv_obj_set_style_outline_color(art, lv_color_white(), 0);
         lv_obj_set_style_outline_width(art, 5, LV_STATE_FOCUSED);
         lv_obj_set_style_outline_opa(art, LV_OPA_COVER, LV_STATE_FOCUSED);
-        if (a >= 0 && apps[a].has_img) {
+        if (in >= 0) {                                 /* the device glyph, as the Inputs panel draws it */
+            const lv_img_dsc_t *g = input_glyph(inputs[in].icon, SW_GLYPH);
+            lv_obj_t *ic = image(art, g ? g : &ic_inputs_76);
+            lv_obj_set_style_img_opa(ic, 0xd0, 0);
+            if (!g) lv_img_set_zoom(ic, 512);
+            lv_obj_center(ic);
+        } else if (apps[a].has_img) {
             lv_obj_t *ic = image(art, apps[a].img);
             lv_img_set_zoom(ic, 512);
             lv_obj_center(ic);
         } else {
-            char m[2] = { a >= 0 ? apps[a].title[0] : sw_ids[i][0], 0 };
+            char m[2] = { apps[a].title[0], 0 };
             if (m[0] >= 'a' && m[0] <= 'z') m[0] -= 32;
             lv_obj_center(label(art, &font_96b, 0xFFFFFF, m));
         }
-        lv_obj_t *n = label(card, &font_callout, 0xFFFFFF, a >= 0 ? apps[a].title : sw_ids[i]);
+        lv_obj_t *n = label(card, &font_callout, 0xFFFFFF, in >= 0 ? inputs[in].label : apps[a].title);
         lv_obj_set_width(n, 400);
         lv_label_set_long_mode(n, LV_LABEL_LONG_DOT);
         lv_obj_set_style_text_align(n, LV_TEXT_ALIGN_CENTER, 0);
@@ -2350,10 +2513,13 @@ static void switcher_focus(void) {
     focus_obj(sw_on_all ? sw_all : sw_cards[sw_sel]);
 }
 
+/* Only what myTV can open again: an app it lists or an input. `running` also reports the TV's
+ * own services (LG Home, voice), which have no launch point and would show as a bare id. */
 static void switcher_fill_from_running(void) {
     sw_n = 0;
     for (int i = 0; i < nrunning && sw_n < 8; i++)
-        if (strcmp(running_ids[i], SELF_ID)) snprintf(sw_ids[sw_n++], 96, "%.95s", running_ids[i]);
+        if (strcmp(running_ids[i], SELF_ID) && (input_by_id(running_ids[i]) >= 0 || app_by_id(running_ids[i]) >= 0))
+            snprintf(sw_ids[sw_n++], 96, "%.95s", running_ids[i]);
     sw_sel = clampi(sw_sel, 0, sw_n - 1);
 }
 
@@ -4009,7 +4175,7 @@ static void handle(int k) {
         case Z_PANEL:
             if (k == K_BACK) { overlay_close(); ui.zone = Z_TOP; }
             else if (k == K_OK) { if (panel_n) { ref_t r = panel_ref[ui.panel]; overlay_close(); ui.zone = Z_TOP; launch_ref(r); } }
-            else if (panel_n) grid_move(&ui.panel, panel_n, 3, k);
+            else if (panel_n && (k == K_UP || k == K_DOWN)) ui.panel = clampi(ui.panel + (k == K_DOWN ? 1 : -1), 0, panel_n - 1);
             break;
         case Z_FOLDER:
             if (k == K_BACK) { overlay_close(); ui.zone = Z_ROWS; }
@@ -4210,17 +4376,21 @@ static void inputs_loaded(cJSON *j) {
     cJSON *devs = cJSON_GetObjectItem(j, "devices"), *d;
     if (!cJSON_IsArray(devs)) return;
     input_t tmp[12];
-    int n = 0, ports[12];
+    int n = 0;
     cJSON_ArrayForEach(d, devs) {
         cJSON *app = cJSON_GetObjectItem(d, "appId"), *lab = cJSON_GetObjectItem(d, "label"), *port = cJSON_GetObjectItem(d, "port");
+        cJSON *ic = cJSON_GetObjectItem(d, "icon"), *con = cJSON_GetObjectItem(d, "connected");
         if (!cJSON_IsString(app) || !cJSON_IsString(lab) || n >= 11) continue;
         snprintf(tmp[n].app_id, 48, "%s", app->valuestring);
         snprintf(tmp[n].label, 48, "%s", lab->valuestring);
-        ports[n++] = cJSON_IsNumber(port) ? port->valueint : 99;
+        snprintf(tmp[n].icon, 40, "%s", cJSON_IsString(ic) ? ic->valuestring : "");
+        tmp[n].port = cJSON_IsNumber(port) ? port->valueint : 99;
+        tmp[n].connected = cJSON_IsTrue(con);
+        n++;
     }
     for (int a = 0; a < n; a++)        /* by port, like lumen */
         for (int b = a + 1; b < n; b++)
-            if (ports[b] < ports[a]) { input_t t = tmp[a]; tmp[a] = tmp[b]; tmp[b] = t; int p = ports[a]; ports[a] = ports[b]; ports[b] = p; }
+            if (tmp[b].port < tmp[a].port) { input_t t = tmp[a]; tmp[a] = tmp[b]; tmp[b] = t; }
     ninputs = 1;                       /* Live TV first */
     memcpy(&inputs[1], tmp, sizeof(input_t) * n);
     ninputs += n;
@@ -4318,6 +4488,12 @@ static void replies_drain(void) {
         if (k == RQ_ICONS) {                     /* raw exec: whatever it printed, look at the files */
             LOG("icons exec: %.200s\n", q[i].json);
             icons_copied();
+            free(q[i].json);
+            continue;
+        }
+        if (k == RQ_INICONS) {                   /* raw exec: the input glyphs are in DATA_DIR now */
+            LOG("input icons exec: %.200s\n", q[i].json);
+            inglyphs_retry();
             free(q[i].json);
             continue;
         }
@@ -4910,6 +5086,7 @@ static void back_in_front(void) {
     ui_rest();     /* lumen: coming back to the launcher = rest state, dock shown */
     last_input = SDL_GetTicks();
     rq_send(RQ_TIMEFMT, false, "luna://com.webos.service.systemservice/getPreferences", "{\"keys\":[\"timeFormat\"]}", NULL);
+    rq_send(RQ_INPUTS, false, "luna://com.webos.service.eim/getAllInputStatus", "{}", NULL);   /* a device may have been plugged in while we were away */
     if (app_away && !prefs.wp_plain && prefs.wp_new) wp_switch(wp_next_take());
     __atomic_store_n(&app_away, false, __ATOMIC_RELEASE);
     worker_wake();        /* the pictures wp_px_shed dropped */
@@ -4959,7 +5136,14 @@ int main(void) {
 
     /* Live TV is always offered first; eim fills in the HDMI ports */
     snprintf(inputs[0].app_id, 48, "com.webos.app.livetv"); snprintf(inputs[0].label, 48, "Live TV");
-    for (int i = 1; i <= 4; i++) { snprintf(inputs[i].app_id, 48, "com.webos.app.hdmi%d", i); snprintf(inputs[i].label, 48, "HDMI %d", i); }
+    snprintf(inputs[0].icon, 40, "antenna.png"); inputs[0].connected = true;
+    for (int i = 1; i <= 4; i++) {
+        snprintf(inputs[i].app_id, 48, "com.webos.app.hdmi%d", i);
+        snprintf(inputs[i].label, 48, "HDMI %d", i);
+        snprintf(inputs[i].icon, 40, "HDMI_%d.png", i);
+        inputs[i].port = i;
+        inputs[i].connected = true;   /* until eim answers, offering a port is better than greying it */
+    }
     ninputs = 5;
 
     build_ui();
@@ -4976,6 +5160,7 @@ int main(void) {
     lv_timer_create(running_poll, 5000, NULL);
     rq_send(RQ_APPS_SUB, false, "luna://com.webos.applicationManager/listLaunchPoints", "{\"subscribe\":true}", NULL);
     rq_send(RQ_INPUTS, false, "luna://com.webos.service.eim/getAllInputStatus", "{}", NULL);
+    inicons_copy();
     rq_send(RQ_TIMEFMT, false, "luna://com.webos.service.systemservice/getPreferences", "{\"keys\":[\"timeFormat\"]}", NULL);
     homehook_query();    /* the hold-OK menu offers button binding only in hook mode */
     keys_exec("binds");
