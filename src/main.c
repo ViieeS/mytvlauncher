@@ -2225,7 +2225,7 @@ static int inputs_shown(ref_t *items) {
 }
 
 /* The Inputs panel is a list, not the 3-column grid: an input is a device with a name, and the
- * rows read like the AirPlay picker (glyph, device, port, a check on the one the TV is on). */
+ * rows read like the AirPlay picker: glyph, device, port. */
 static int inputs_panel_h(int n) { return IN_TOP + (n ? n * (IN_ROW_H + IN_ROW_GAP) - IN_ROW_GAP : 48) + 16; }
 
 /* "HDMI 2" under the device name; the name itself is the TV's own label ("PS5 Game Console"). */
