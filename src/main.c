@@ -46,6 +46,8 @@ static FILE *lg;
 /* ---- lumen tokens (theme objects `se`, `Un`, `qn` and the final CSS cascade) ---- */
 #define SCR_W 1920
 #define SCR_H 1080
+#define SAFE_X 80                 /* tvOS's safe area: nothing that matters in the outer 80 / 60 px */
+#define SAFE_Y 60
 #define EDGE 140                  /* --layout-edge-padding */
 #define TILE_W 236                /* se.tileSize / tileHeight / tileRadius / tileGap */
 #define TILE_H 142
@@ -991,7 +993,7 @@ static int tray_w_want = 6 * TILE_STEP - TILE_GAP + 48;
 static const int PILL_X[2] = { SCR_W - EDGE - 16 - PILL - 16 - PILL, SCR_W - EDGE - 16 - PILL };
 
 static void cc_rect(int id, int *x, int *y, int *w);
-static void glass_geom(int kind, int w, int *x, int *y, int *r, const glass_style_t **st) {
+static void glass_geom(int kind, int w, int h, int *x, int *y, int *r, const glass_style_t **st) {
     *st = &GS_PANEL;
     *r = 44;
     if (kind >= G_CCO) {
@@ -1014,7 +1016,7 @@ static void glass_geom(int kind, int w, int *x, int *y, int *r, const glass_styl
             break;
         case G_INPUTS: *x = SCR_W - EDGE - w; *y = 190; break;
         case G_CTX: *x = SCR_W / 2 - 220; *y = 300; *st = &GS_MENU; break;
-        default: *x = SCR_W / 2 - 380; *y = 250; break;   /* G_FOLDER */
+        default: *x = SCR_W / 2 - 380; *y = SAFE_Y + (SCR_H - 2 * SAFE_Y - h) / 2; break;   /* G_FOLDER: centred in the safe area */
     }
 }
 
@@ -1044,7 +1046,7 @@ static const glass_img_t *glass_get(int wp, int kind, int w, int h) {
     if (have) return &e->g;
     int x, y, r;
     const glass_style_t *st;
-    glass_geom(kind, w, &x, &y, &r, &st);
+    glass_geom(kind, w, h, &x, &y, &r, &st);
     glass_img_t g;
     uint32_t t0 = SDL_GetTicks();
     glass_render(&g, &wps[wp].src, x, y, w, h, r, st);
@@ -2171,7 +2173,7 @@ static lv_obj_t *overlay_open(int kind, int w, int h) {
     }
     int x, y, r;
     const glass_style_t *st;
-    glass_geom(kind, w, &x, &y, &r, &st);
+    glass_geom(kind, w, h, &x, &y, &r, &st);
     panel_root = box(overlay, x, y, w, h);
     const glass_img_t *g = glass_get(wp_cur, kind, w, h);
     lv_obj_t *gi = image(panel_root, &g->dsc);
@@ -2185,40 +2187,52 @@ static int panel_n;
 static lv_obj_t *panel_obj[16];
 static ref_t panel_ref[16];
 
-/* lumen .panel__grid: 3 columns of 200x120 tiles with wrapping labels under them; a grid row
- * is as tall as its tallest label. Returns the panel height; fills each tile's y if asked. */
-static int grid3_layout(const ref_t *items, int n, int *ty) {
-    int y = 96, lh = lv_font_get_line_height(&font_body);
-    for (int r = 0; r * 3 < (n ? n : 1); r++) {
-        int maxh = lh;
-        for (int c = 0; c < 3 && r * 3 + c < n; c++) {
-            lv_point_t sz;
-            lv_txt_get_size(&sz, ref_title(items[r * 3 + c]), &font_body, 0, 0, PANEL_TILE_W, LV_TEXT_FLAG_NONE);
-            if (sz.y > maxh) maxh = sz.y;
-            if (ty) ty[r * 3 + c] = y;
-        }
-        y += PANEL_TILE_H + 12 + maxh + 18;
-    }
-    return y - 18 + 14;
+/* lumen .panel__grid: 3 columns of 200x120 tiles, a one-line Body label under each. At most
+ * FOLDER_ROWS_SHOWN rows fit the safe area; a bigger folder scrolls by row with the focus. */
+#define FOLDER_TOP 96             /* first row: under the title */
+#define FOLDER_ROWS_SHOWN 4
+#define FOLDER_PAD 16             /* clip margin above the first row: the focused tile zooms past it */
+static lv_obj_t *folder_track;
+static int folder_top_row;
+
+static int folder_row_h(void) { return PANEL_TILE_H + 12 + lv_font_get_line_height(&font_body) + 18; }
+
+static int folder_panel_h(int n) {
+    int rows = clampi((n + 2) / 3, 1, FOLDER_ROWS_SHOWN);
+    return FOLDER_TOP + rows * folder_row_h() - 18 + 14;
 }
 
-/* Inputs / folder: lumen .panel with .panel__title and the 3-column grid. */
-static void grid_panel(int kind, const char *title, const ref_t *items, int n, zone_t z) {
-    int ty[16];
-    int h = grid3_layout(items, n, ty);
-    lv_obj_t *p = overlay_open(kind, PANEL_W, h);
+static void folder_panel(const char *title, const ref_t *items, int n) {
+    int h = folder_panel_h(n), rh = folder_row_h(), lh = lv_font_get_line_height(&font_body);
+    lv_obj_t *p = overlay_open(G_FOLDER, PANEL_W, h);
     lv_obj_set_pos(label(p, &font_title3_bold, C_TEXT, title), 36 + 6, 30);
+    lv_obj_t *view = box(p, 0, FOLDER_TOP - FOLDER_PAD, PANEL_W, h - FOLDER_TOP + FOLDER_PAD);
+    lv_obj_clear_flag(view, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
+    /* a moving object redraws only its own area: the track spans every row, not just the shown ones */
+    folder_track = group(view, 0, FOLDER_PAD, PANEL_W, (n + 2) / 3 * rh, 40);
+    folder_top_row = 0;
     panel_n = n;
     for (int i = 0; i < n; i++) {
-        int tx = 42 + (i % 3) * (PANEL_TILE_W + 24);
+        int tx = 42 + (i % 3) * (PANEL_TILE_W + 24), ty = i / 3 * rh;
         panel_ref[i] = items[i];
-        panel_obj[i] = make_tile(p, items[i], tx, ty[i], true, TAG(z, 0, i));
-        lv_obj_t *l = label(p, &font_body, C_TEXT, ref_title(items[i]));
-        lv_obj_set_width(l, PANEL_TILE_W);
+        panel_obj[i] = make_tile(folder_track, items[i], tx, ty, true, TAG(Z_FOLDER, 0, i));
+        lv_obj_t *l = label(folder_track, &font_body, C_TEXT, ref_title(items[i]));
+        lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+        lv_obj_set_size(l, PANEL_TILE_W, lh);
         lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
-        lv_obj_set_pos(l, tx, ty[i] + PANEL_TILE_H + 12);
+        lv_obj_set_pos(l, tx, ty + PANEL_TILE_H + 12);
     }
-    if (!n) lv_obj_set_pos(label(p, &font_caption1, 0xAAAAAA, "No inputs selected: add some in Settings > Sources"), 42, 100);
+}
+
+/* Keep the focused row among the shown ones, moving the track by whole rows. */
+static void folder_scroll(bool animate) {
+    int row = ui.folder_sel / 3, top = folder_top_row;
+    if (row < top) top = row;
+    else if (row >= top + FOLDER_ROWS_SHOWN) top = row - FOLDER_ROWS_SHOWN + 1;
+    if (top == folder_top_row) return;
+    int rh = folder_row_h(), from = -folder_top_row * rh;
+    folder_top_row = top;
+    move_or_dissolve(folder_track, ax_ty, from, -top * rh, animate ? 200 : 0, path_lumen);
 }
 
 /* The panel hangs from a fixed y, so the list may not grow past the screen: 11 rows reach 1028. */
@@ -2291,7 +2305,7 @@ static void panels_prefetch(void) {
     for (int k = 0; k < NFOLDERS; k++) {
         if (!folder_n[k]) continue;
         int n = folder_refs(k, items);
-        glass_job(G_FOLDER, PANEL_W, grid3_layout(items, n, NULL));
+        glass_job(G_FOLDER, PANEL_W, folder_panel_h(n));
     }
 }
 
@@ -2317,7 +2331,7 @@ static void open_inputs(void) {
 static void open_folder(int k) {
     ref_t items[16] = { { 0, 0 } };   /* only the first n are filled; the rest keep gcc from guessing */
     int n = folder_refs(k, items);
-    grid_panel(G_FOLDER, FOLDER_NAMES[k], items, n, Z_FOLDER);
+    folder_panel(FOLDER_NAMES[k], items, n);
     ui.zone = Z_FOLDER;
     ui.folder = k;
     ui.folder_sel = 0;
@@ -4006,7 +4020,7 @@ static void ui_refresh(bool animate) {
         case Z_ROWS: if (ui.engaged) f = cur_tile(); break;
         case Z_TOP: break;
         case Z_PANEL: if (panel_n) f = panel_obj[ui.panel]; break;
-        case Z_FOLDER: if (panel_n) f = panel_obj[ui.folder_sel]; break;
+        case Z_FOLDER: if (panel_n) { folder_scroll(animate); f = panel_obj[ui.folder_sel]; } break;
         case Z_CC: f = cc_focus_target(); break;
         case Z_CTX: f = ctx_rows[ui.ctx]; break;
         case Z_SWITCHER: f = !sw_n ? NULL : sw_on_all ? sw_all : sw_cards[sw_sel]; break;
@@ -5033,8 +5047,6 @@ static int hover_x, hover_y;
  * as LVGL draws it. Full-screen images (wallpaper, veils) may bleed and are skipped. It checks
  * object boxes, not glyphs or pixels: a full-width centred label reports L and R, a glass image
  * its shadow margin, and a zoomed small image (the blurred backdrop) its unzoomed box. */
-#define SAFE_X 80
-#define SAFE_Y 60
 static void safe_walk(lv_obj_t *o, lv_area_t clip, int opa) {
     if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return;
     opa = opa * lv_obj_get_style_opa(o, 0) / 255 * lv_obj_get_style_opa_layered(o, 0) / 255;
