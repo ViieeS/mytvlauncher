@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-11-30
+
+### Added
+
+- The home screen follows apps installed or removed elsewhere, such as from the Homebrew Channel
+  or LG's own menu: the tiles update on their own, without restarting myTV.
+
+### Fixed
+
+- Uninstalling an app no longer leaves its icon behind in myTV's icon cache. The icons of apps
+  removed before this version are cleaned up on the first start.
+
 ## [1.2.1] - 2026-11-25
 
 ### Fixed
@@ -94,7 +106,8 @@ First public release.
 - Home button opens myTV on rooted TVs, and the TV returns to myTV after standby.
 - Settings for the home screen, wallpaper, screensaver, weather, clock and appearance.
 
-[Unreleased]: https://github.com/ViieeS/mytvlauncher/compare/v1.2.1...HEAD
+[Unreleased]: https://github.com/ViieeS/mytvlauncher/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/ViieeS/mytvlauncher/releases/tag/v1.3.0
 [1.2.1]: https://github.com/ViieeS/mytvlauncher/releases/tag/v1.2.1
 [1.2.0]: https://github.com/ViieeS/mytvlauncher/releases/tag/v1.2.0
 [1.1.0]: https://github.com/ViieeS/mytvlauncher/releases/tag/v1.1.0
